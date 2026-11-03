@@ -1,5 +1,4 @@
-name: monitor Pošta Srpske country list
-
+name: monitor Pošta Srpske 
 on:
   workflow_dispatch:
   schedule:
