@@ -298,4 +298,4 @@ def resolve_number(name_text):
             if has_phrase(normalized, phrase):
                 return number
 
-    match =
+    match = CODE_RE.search(name_text)
