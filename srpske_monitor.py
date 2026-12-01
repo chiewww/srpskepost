@@ -154,9 +154,31 @@ CODE_TO_NUMBER = {
 
 
 # ---------------------------------------------------------------
+# Postcrossing numbers that are never listed anywhere.
+# 29. Bosnia-Herzegovina is the sending country, not a destination.
+# ---------------------------------------------------------------
+EXCLUDED_NUMBERS = {29}
+
+
+# ---------------------------------------------------------------
+# Territories covered by another country's entry.
+# If the parent country is available and the territory has no
+# separate entry on the Srpske list, the territory is available too.
+#   territory number: (parent number, parent name)
+# ---------------------------------------------------------------
+IMPLIED = {
+    2: (75, "Finland"),       # Åland Islands
+    212: (165, "Norway"),     # Svalbard and Jan Mayen
+    245: (149, "Morocco"),    # Western Sahara
+}
+
+
+# ---------------------------------------------------------------
 # Destinations to ignore completely
 # ---------------------------------------------------------------
 IGNORE_PHRASES = [
+    "bosna", "bosnia", "bosnia and herzegovina", "bosna i hercegovina",
+    "bih",
     "azori", "azores", "acores",
     "bouvet", "bovet",
     "canary", "kanarska", "kanarska ostrva",
@@ -458,7 +480,7 @@ def classify(rows):
     for row in rows:
         number = resolve_number(row["name"])
 
-        if number == "IGNORE":
+        if number == "IGNORE" or number in EXCLUDED_NUMBERS:
             continue
 
         if number is None:
@@ -492,6 +514,7 @@ def classify(rows):
             entries[51] = non_zaire
 
     available = []
+    available_numbers = set()
     stop = []
     no_letter = []
     combined = []
@@ -502,6 +525,15 @@ def classify(rows):
 
         if not suspended_rows:
             available.append(f"{number}. {group_rows[0]['name']}")
+            available_numbers.add(number)
+
+            # Territories covered by this country (e.g. Finland -> Åland).
+            for child, (parent, parent_name) in IMPLIED.items():
+                if parent == number and child not in entries:
+                    available.append(
+                        f"{child}. {POSTCROSSING[child]} (via {parent_name})"
+                    )
+                    available_numbers.add(child)
             continue
 
         partial_suspended = [r for r in suspended_rows if r["is_partial"]]
@@ -529,12 +561,18 @@ def classify(rows):
         else:
             no_letter.append(f"{number}. {first['name']} {TAG_NO_LETTER}")
 
-    found_numbers = set(order)
-    missing = [
-        f"{n}. {POSTCROSSING[n]}"
-        for n in sorted(POSTCROSSING)
-        if n not in found_numbers
-    ]
+    found_numbers = set(order) | available_numbers
+    missing = []
+    for n in sorted(POSTCROSSING):
+        if n in found_numbers or n in EXCLUDED_NUMBERS:
+            continue
+        if n in IMPLIED:
+            parent, parent_name = IMPLIED[n]
+            missing.append(
+                f"{n}. {POSTCROSSING[n]} ({parent_name} not available)"
+            )
+        else:
+            missing.append(f"{n}. {POSTCROSSING[n]}")
 
     return {
         "available": available,
