@@ -1,6 +1,6 @@
 Pošta Srpske list valid from: 19.08.2026
 
-== Available destinations (205) ==
+== Available destinations (208) ==
 1. Avganistan (AF) AFGANISTAN
 3. Albanija (AL) ALBANIA
 4. Alžir (DZ) ALGERIA
@@ -64,6 +64,7 @@ Pošta Srpske list valid from: 19.08.2026
 71. Etiopija (ET) ETHIOPIA
 74. Fidži (FJ) FIJI
 75. Finska (FI) FINLAND
+2. Åland Islands (via Finland)
 76. Francuska (FR) FRANCE
 77. Francuska Gvajana (GF) FRENCH GUIANA
 78. Francuska Polinezija (PF) FRENCH POLYNESIA
@@ -132,6 +133,7 @@ Pošta Srpske list valid from: 19.08.2026
 146. Mongolija (MN) MONGOLIA
 147. Crna Gora (ME) MONTENEGRO
 149. Maroko (MA) MOROCCO
+245. Western Sahara (via Morocco)
 150. Mozambik (MZ) MOZAMBIQUE
 151. Mianmar (MM) MYANMAR
 152. Namibija (NA) NAMIBIA
@@ -145,6 +147,7 @@ Pošta Srpske list valid from: 19.08.2026
 160. Nigerija (NG) NIGERIA
 164. Sjeverna Makedonija (MK) NORTH MACEDONIA
 165. Norveška (NO) NORWAY
+212. Svalbard and Jan Mayen (via Norway)
 166. Oman (OM) OMAN
 167. Pakistan (PK) PAKISTAN
 168. Palau (PW) PALAU
@@ -207,7 +210,7 @@ Pošta Srpske list valid from: 19.08.2026
 247. Zambija (ZM) ZAMBIA
 248. Zimbabve (ZW) ZIMBABWE
 
-== Suspended destinations (43) ==
+== Suspended destinations (39) ==
 
 -- A) STOP (21) --
 5. Američka Samoa (AS) AMERICAN SAMOA (STOP)
@@ -235,11 +238,9 @@ Pošta Srpske list valid from: 19.08.2026
 -- B) Pismonosne not available (1) --
 52. Kukova Ostrva (CK) COOK ISLANDS (Pismonosne not available)
 
--- C) Missing destinations (19) --
-2. Åland Islands
+-- C) Missing destinations (15) --
 9. Antarctica
 28. Bonaire, Sint Eustatius and Saba
-29. Bosnia-Herzegovina
 32. British Indian Ocean Territory
 57. Curaçao
 79. French Southern Territories
@@ -252,12 +253,10 @@ Pošta Srpske list valid from: 19.08.2026
 200. Sint Maarten
 206. South Georgia and S. Sandwich Islands
 207. South Sudan
-212. Svalbard and Jan Mayen
 236. U.S. Minor Outlying Islands
-245. Western Sahara
 
 -- D) Combined destinations, part suspended (2) --
 185. Saint Helena, Ascension and Tristan da Cunha (Saint Helena is suspended) (Ascension is suspended) (Tristan da Cunha is suspended)
 204. Somalia (Somalia is suspended)
 
-TOTAL: 205 available + 43 suspended = 248
+TOTAL: 208 available + 39 suspended = 247
