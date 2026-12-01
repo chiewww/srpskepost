@@ -299,3 +299,360 @@ def resolve_number(name_text):
                 return number
 
     match = CODE_RE.search(name_text)
+    if match:
+        code = match.group(1).upper()
+        if code in CODE_TO_NUMBER:
+            return CODE_TO_NUMBER[code]
+
+    return None
+
+
+def group_parts_in(normalized, number):
+    parts = []
+    for label, keywords in GROUPS[number]:
+        if any(has_phrase(normalized, k) for k in keywords):
+            parts.append(label)
+    return parts
+
+
+# One country row as plain text, e.g.
+#   "1 Avganistan (AF) AFGANISTAN Pismonosne"
+#   "Sv. Helena (SH) SAINT HELENA Avionski paketi"
+#   "4 Američka Samoa (AS) AMERICAN SAMOA STOP"
+SERVICE_START = (
+    r"(?:Pismonosne|STOP|Avionski|Paketske|Površinski|Povrsinski"
+    r"|Brza|PostPak)"
+)
+ROW_RE = re.compile(
+    r"^\s*(?:\d+\s*\.?\s+)?"
+    r"(?P<name>.*?\([A-Za-z]{2}\).*?)\s+"
+    r"(?P<services>" + SERVICE_START + r"\b.*)$",
+    re.IGNORECASE,
+)
+
+
+def parse_row_text(text):
+    text = clean_cell_text(text)
+    match = ROW_RE.match(text)
+    if not match:
+        return None
+    name = clean_cell_text(match.group("name"))
+    services = clean_cell_text(match.group("services"))
+    return name, services
+
+
+def rows_from_tables(soup):
+    """Rows from a real HTML <table>, if the page uses one."""
+    found = []
+    for tr in soup.find_all("tr"):
+        cells = tr.find_all(["td", "th"])
+        texts = [clean_cell_text(c.get_text(" ", strip=True)) for c in cells]
+
+        name_index = None
+        for i, text in enumerate(texts):
+            if CODE_RE.search(text):
+                name_index = i
+                break
+        if name_index is None:
+            continue
+
+        services = " ".join(t for t in texts[name_index + 1:] if t)
+        if services:
+            # Name cell may still start with the row number.
+            name = re.sub(r"^\d+\s*\.?\s+", "", texts[name_index])
+            found.append((name, services))
+        else:
+            parsed = parse_row_text(" ".join(texts))
+            if parsed:
+                found.append(parsed)
+    return found
+
+
+def rows_from_elements(soup):
+    """
+    Rows from lists / divs / paragraphs. Picks the smallest
+    elements whose text looks like one full country row.
+    """
+    tags = ["li", "tr", "div", "p", "span", "section", "td"]
+    matching = set()
+
+    for el in soup.find_all(tags):
+        text = el.get_text(" ", strip=True)
+        if len(CODE_RE.findall(text)) == 1 and parse_row_text(text):
+            matching.add(id(el))
+
+    found = []
+    for el in soup.find_all(tags):
+        if id(el) not in matching:
+            continue
+        # Skip if a child element already is a full row.
+        if any(id(child) in matching for child in el.find_all(tags)):
+            continue
+        parsed = parse_row_text(el.get_text(" ", strip=True))
+        if parsed:
+            found.append(parsed)
+
+    # Rows written as lines inside one block (e.g. <br> separated).
+    if len(found) < MIN_ROWS:
+        line_rows = []
+        for line in soup.get_text("\n").splitlines():
+            if len(CODE_RE.findall(line)) == 1:
+                parsed = parse_row_text(line)
+                if parsed:
+                    line_rows.append(parsed)
+        if len(line_rows) > len(found):
+            found = line_rows
+
+    return found
+
+
+def parse_rows(html):
+    soup = BeautifulSoup(html, "html.parser")
+
+    for tag in soup(["script", "style", "noscript", "header", "nav", "footer"]):
+        tag.decompose()
+
+    found = rows_from_tables(soup)
+    if len(found) < MIN_ROWS:
+        other = rows_from_elements(soup)
+        if len(other) > len(found):
+            found = other
+
+    if not found:
+        title = soup.title.get_text(strip=True) if soup.title else "(none)"
+        preview = clean_cell_text(soup.get_text(" ", strip=True))[:400]
+        raise RuntimeError(
+            "Country rows were not found. "
+            f"Page title: {title!r}. "
+            f"Page text starts with: {preview!r}"
+        )
+
+    rows = []
+    seen = set()
+    for name, services in found:
+        key = (name, services)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "name": name,
+            "normalized": normalize_text(name),
+            "services": services,
+            "status": get_status(services),
+        })
+
+    valid_from = None
+    page_text = soup.get_text(" ", strip=True)
+    match = re.search(r"Važi od\s*([\d.]+\d)", page_text)
+    if match:
+        valid_from = match.group(1)
+
+    return rows, valid_from
+
+
+def classify(rows):
+    entries = {}
+    order = []
+    unmatched = []
+
+    for row in rows:
+        number = resolve_number(row["name"])
+
+        if number == "IGNORE":
+            continue
+
+        if number is None:
+            unmatched.append(row)
+            continue
+
+        row["number"] = number
+
+        if number in GROUPS:
+            parts = group_parts_in(row["normalized"], number)
+            all_labels = [label for label, _ in GROUPS[number]]
+            row["parts"] = parts
+            row["is_partial"] = bool(parts) and set(parts) != set(all_labels)
+        else:
+            row["parts"] = []
+            row["is_partial"] = False
+
+        if number not in entries:
+            entries[number] = []
+            order.append(number)
+
+        entries[number].append(row)
+
+    # If both Zaire and Congo (Dem. Rep.) are listed, ignore Zaire.
+    if 51 in entries:
+        non_zaire = [
+            r for r in entries[51]
+            if not has_phrase(r["normalized"], "zaire")
+        ]
+        if non_zaire:
+            entries[51] = non_zaire
+
+    available = []
+    stop = []
+    no_letter = []
+    combined = []
+
+    for number in order:
+        group_rows = entries[number]
+        suspended_rows = [r for r in group_rows if r["status"] != STATUS_OK]
+
+        if not suspended_rows:
+            available.append(f"{number}. {group_rows[0]['name']}")
+            continue
+
+        partial_suspended = [r for r in suspended_rows if r["is_partial"]]
+
+        if number in GROUPS and partial_suspended:
+            notes = []
+            for r in suspended_rows:
+                if r["is_partial"]:
+                    for part in r["parts"]:
+                        note = f"({part} is suspended)"
+                        if note not in notes:
+                            notes.append(note)
+                else:
+                    tag = TAG_STOP if r["status"] == STATUS_STOP else TAG_NO_LETTER
+                    if tag not in notes:
+                        notes.append(tag)
+            combined.append(
+                f"{number}. {POSTCROSSING[number]} " + " ".join(notes)
+            )
+            continue
+
+        first = suspended_rows[0]
+        if first["status"] == STATUS_STOP:
+            stop.append(f"{number}. {first['name']} {TAG_STOP}")
+        else:
+            no_letter.append(f"{number}. {first['name']} {TAG_NO_LETTER}")
+
+    found_numbers = set(order)
+    missing = [
+        f"{n}. {POSTCROSSING[n]}"
+        for n in sorted(POSTCROSSING)
+        if n not in found_numbers
+    ]
+
+    return {
+        "available": available,
+        "stop": stop,
+        "no_letter": no_letter,
+        "missing": missing,
+        "combined": combined,
+        "unmatched": [r["name"] for r in unmatched],
+    }
+
+
+def build_output(result, valid_from):
+    available = result["available"]
+    stop = result["stop"]
+    no_letter = result["no_letter"]
+    missing = result["missing"]
+    combined = result["combined"]
+    unmatched = result["unmatched"]
+
+    suspended_total = len(stop) + len(no_letter) + len(missing) + len(combined)
+
+    lines = []
+
+    if valid_from:
+        lines.append(f"Pošta Srpske list valid from: {valid_from}")
+        lines.append("")
+
+    lines.append(f"== Available destinations ({len(available)}) ==")
+    lines.extend(available)
+    lines.append("")
+
+    lines.append(f"== Suspended destinations ({suspended_total}) ==")
+    lines.append("")
+
+    lines.append(f"-- A) STOP ({len(stop)}) --")
+    lines.extend(stop)
+    lines.append("")
+
+    lines.append(f"-- B) Pismonosne not available ({len(no_letter)}) --")
+    lines.extend(no_letter)
+    lines.append("")
+
+    lines.append(f"-- C) Missing destinations ({len(missing)}) --")
+    lines.extend(missing)
+    lines.append("")
+
+    lines.append(f"-- D) Combined destinations, part suspended ({len(combined)}) --")
+    lines.extend(combined)
+    lines.append("")
+
+    lines.append(
+        f"TOTAL: {len(available)} available + {suspended_total} suspended "
+        f"= {len(available) + suspended_total}"
+    )
+    lines.append("")
+
+    if unmatched:
+        lines.append(
+            f"== Srpske entries not matched to a Postcrossing number "
+            f"({len(unmatched)}) =="
+        )
+        lines.extend(unmatched)
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def main():
+    response = requests.get(
+        URL,
+        timeout=30,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (compatible; srpskepost-monitor/2.0)"
+            )
+        },
+    )
+    response.raise_for_status()
+    response.encoding = "utf-8"
+
+    rows, valid_from = parse_rows(response.text)
+
+    if len(rows) < MIN_ROWS:
+        raise RuntimeError(
+            f"Only {len(rows)} rows were found. "
+            f"Refusing to overwrite {OUTPUT_FILE}."
+        )
+
+    result = classify(rows)
+
+    if len(result["available"]) < MIN_AVAILABLE:
+        raise RuntimeError(
+            f"Only {len(result['available'])} available destinations "
+            f"were found. The page structure may have changed. "
+            f"Refusing to overwrite {OUTPUT_FILE}."
+        )
+
+    output = build_output(result, valid_from)
+
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
+        f.write(output)
+
+    suspended_total = (
+        len(result["stop"]) + len(result["no_letter"])
+        + len(result["missing"]) + len(result["combined"])
+    )
+
+    print(
+        f"Wrote {OUTPUT_FILE}: "
+        f"{len(result['available'])} available, "
+        f"{suspended_total} suspended, "
+        f"{len(result['unmatched'])} unmatched."
+    )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
